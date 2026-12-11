@@ -16,7 +16,6 @@ import kotlin.random.Random
 
 const val DISTANCIA = 100
 const val PODIO = 3
-
 class Meta {
     private val llegadas = mutableListOf<String>()
 
@@ -24,20 +23,20 @@ class Meta {
      * TODO a: registra la llegada de [nombre] y devuelve su puesto (1, 2, 3...).
      * Varios hilos llaman a este método a la vez: protégelo.
      */
-    fun llegar(nombre: String): Int {
-        TODO("Práctica 1.a")
+    fun llegar(nombre: String): Int = synchronized(this) {
+        llegadas.add(nombre)
+        return llegadas.size
     }
 
     /** Número de corredores que han llegado. También debe estar protegido. */
-    fun llegados(): Int {
-        TODO("Práctica 1.a")
-    }
+    fun llegados(): Int = synchronized(this) { llegadas.size }
 
     /** Copia de la lista de llegadas, hecha dentro del cerrojo para que nadie la cambie a la vez. */
     fun clasificacion(): List<String> = synchronized(this) { llegadas.toList() }
 }
 
 class Corredor(nombre: String, private val meta: Meta) : Thread(nombre) {
+    @Volatile
     var metros = 0
         private set                 // solo el propio corredor cambia sus metros; el juez los lee
 
@@ -46,6 +45,17 @@ class Corredor(nombre: String, private val meta: Meta) : Thread(nombre) {
         //  avanzar Random.nextInt(1, 11) (sin pasar de DISTANCIA). Al llegar, llamar a
         //  meta.llegar(name) y mostrar el puesto.
         //  Si le interrumpen (InterruptedException), mostrar "<nombre> se retira en X m" y terminar.
+        try {
+            while (metros < DISTANCIA) {
+                if (isInterrupted) throw InterruptedException()
+                sleep(Random.nextLong(100, 301))
+                metros = minOf(DISTANCIA, metros + Random.nextInt(1, 11))
+            }
+            val puesto = meta.llegar(name)
+            println("$name ha llegado en el puesto $puesto")
+        } catch (_: InterruptedException) {
+            println("$name se retira en $metros m")
+        }
     }
 }
 
@@ -54,10 +64,24 @@ fun main() {
     val corredores = listOf("Ana", "Bruno", "Carla", "David", "Elena", "Fran").map { Corredor(it, meta) }
 
     // TODO c: arranca a todos los corredores.
+    corredores.forEach { it.start() }
 
     // TODO c: el hilo main hace de juez. Cada 500 ms muestra una línea con el estado (state) y los
     //  metros de cada corredor. Cuando meta.llegados() >= PODIO, interrumpe a los que sigan vivos
     //  (isAlive) y sale del bucle.
+    while (true) {
+        Thread.sleep(500)
+        println(corredores.joinToString(" | ") { "${it.name}: ${it.metros}m (${it.state})" })
+        if (meta.llegados() >= PODIO) {
+            corredores.filter { it.isAlive }.forEach { it.interrupt() }
+            break
+        }
+    }
 
     // TODO d: espera a que terminen todos (join) y muestra la clasificación final.
+    corredores.forEach { it.join() }
+    println("Clasificación final:")
+    meta.clasificacion().forEachIndexed { idx, nombre ->
+        println("${idx + 1}: $nombre")
+    }
 }
