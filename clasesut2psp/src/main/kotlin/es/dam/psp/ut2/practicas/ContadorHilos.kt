@@ -1,6 +1,7 @@
 package es.dam.psp.ut2.practicas
 
 import java.io.File
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.time.measureTime
@@ -24,7 +25,19 @@ data class Recuento(val fichero: String, val lineas: Long, val palabras: Long)
  * Varios hilos usarán el mismo mapa a la vez: usa una operación atómica de ConcurrentHashMap (merge).
  */
 fun contar(fichero: File, frecuencias: ConcurrentHashMap<String, Long>): Recuento {
-    TODO("Práctica 4.a")
+    var lineas = 0L
+    var palabras = 0L
+    val espacios = Regex("\\s+")
+    fichero.forEachLine { linea ->
+        lineas++
+        for (p in linea.trim().split(espacios)) {
+            if (p.isNotEmpty()) {
+                palabras++
+                frecuencias.merge(p.lowercase(), 1L) { a, b -> a + b }
+            }
+        }
+    }
+    return Recuento(fichero.name, lineas, palabras)
 }
 
 /**
@@ -32,7 +45,14 @@ fun contar(fichero: File, frecuencias: ConcurrentHashMap<String, Long>): Recuent
  *  una Callable por fichero, invokeAll, recoger los Future y cerrar el pool (shutdown).
  */
 fun procesar(ficheros: List<File>, hilos: Int, frecuencias: ConcurrentHashMap<String, Long>): List<Recuento> {
-    TODO("Práctica 4.b")
+    val pool = Executors.newFixedThreadPool(hilos)
+    try {
+        val tareas = ficheros.map { f -> Callable { contar(f, frecuencias) } }
+        val futuros = pool.invokeAll(tareas)
+        return futuros.map { it.get() }
+    } finally {
+        pool.shutdown()
+    }
 }
 
 fun main() {
@@ -46,5 +66,12 @@ fun main() {
         lateinit var r: List<Recuento>           // se asigna dentro de measureTime
         val t = measureTime { r = procesar(ficheros, n, frecuencias) }
         // TODO c: muestra, para cada n, el tiempo, el total de palabras y las 3 palabras más frecuentes.
+        val totalPalabras = r.sumOf { it.palabras }
+        val totalMapa = frecuencias.values.sum()
+        val top3 = frecuencias.entries
+            .sortedByDescending { it.value }
+            .take(3)
+            .joinToString(", ") { "${it.key}=${it.value}" }
+        println("$n hilos -> tiempo: $t | palabras: $totalPalabras (mapa: $totalMapa) | top 3: $top3")
     }
 }
