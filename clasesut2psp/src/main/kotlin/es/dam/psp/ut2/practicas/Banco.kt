@@ -1,5 +1,6 @@
 package es.dam.psp.ut2.practicas
 
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.time.measureTime
@@ -19,21 +20,74 @@ import kotlin.time.measureTime
  */
 
 // TODO d: añade a cada cuenta su propio ReentrantLock (val lock = ReentrantLock()).
-class Cuenta(val id: Int, var saldo: Long)
+class Cuenta(val id: Int, var saldo: Long) {
+    val lock = ReentrantLock()
+}
 
 class Banco(nCuentas: Int, saldoInicial: Long) {
     val cuentas = List(nCuentas) { Cuenta(it, saldoInicial) }
 
     /**
-     * Mueve [cantidad] de [origen] a [destino] si hay saldo suficiente. SIN PROTEGER.
-     * TODO b: versión que bloquea origen y dentro destino (synchronized anidados).
-     * TODO c: versión que bloquea siempre primero la cuenta de menor id.
-     * TODO d: versión con lock() del origen y tryLock() del destino; si falla, suelta y reintenta.
+     * Mueve [cantidad] de [origen] a [destino] si hay saldo suficiente. SIN PROTEGER (apartado a).
      */
-    fun transferir(origen: Cuenta, destino: Cuenta, cantidad: Long) {
+    fun transferirSinProteger(origen: Cuenta, destino: Cuenta, cantidad: Long) {
         if (origen.saldo >= cantidad) {
             origen.saldo -= cantidad
             destino.saldo += cantidad
+        }
+    }
+
+    /**
+     * TODO b: versión que bloquea origen y dentro destino (synchronized anidados). Provoca interbloqueo.
+     */
+    fun transferirInterbloqueo(origen: Cuenta, destino: Cuenta, cantidad: Long) {
+        synchronized(origen) {
+            synchronized(destino) {
+                if (origen.saldo >= cantidad) {
+                    origen.saldo -= cantidad
+                    destino.saldo += cantidad
+                }
+            }
+        }
+    }
+
+    /**
+     * TODO c: versión que bloquea siempre primero la cuenta de menor id.
+     */
+    fun transferirOrdenFijo(origen: Cuenta, destino: Cuenta, cantidad: Long) {
+        val primera = if (origen.id < destino.id) origen else destino
+        val segunda = if (origen.id < destino.id) destino else origen
+        synchronized(primera) {
+            synchronized(segunda) {
+                if (origen.saldo >= cantidad) {
+                    origen.saldo -= cantidad
+                    destino.saldo += cantidad
+                }
+            }
+        }
+    }
+
+    /**
+     * TODO d: versión con lock() del origen y tryLock() del destino; si falla, suelta y reintenta.
+     */
+    fun transferirTryLock(origen: Cuenta, destino: Cuenta, cantidad: Long) {
+        while (true) {
+            origen.lock.lock()
+            try {
+                if (destino.lock.tryLock()) {
+                    try {
+                        if (origen.saldo >= cantidad) {
+                            origen.saldo -= cantidad
+                            destino.saldo += cantidad
+                        }
+                        return
+                    } finally {
+                        destino.lock.unlock()
+                    }
+                }
+            } finally {
+                origen.lock.unlock()
+            }
         }
     }
 
@@ -43,19 +97,31 @@ class Banco(nCuentas: Int, saldoInicial: Long) {
 const val HILOS_BANCO = 8
 const val OPERACIONES = 200_000
 
-fun main() {
-    // TODO a: ejecuta tres veces esta versión sin proteger y anota el total final.
+fun main(args: Array<String>) {
+    // Argumento: sinproteger, interbloqueo, orden o trylock
+    val modo = if (args.isNotEmpty()) args[0] else "orden"
+    if (modo !in listOf("sinproteger", "interbloqueo", "orden", "trylock")) {
+        println("Modo no válido: $modo")
+        return
+    }
     val banco = Banco(10, 1000)
+    println("Modo: $modo")
     println("Total inicial: ${banco.total()} €")
 
     val tiempo = measureTime {
-        List(HILOS_BANCO) {
-            thread {
+        List(HILOS_BANCO) { i ->
+            thread(name = "hilo-$i") {
                 repeat(OPERACIONES) {
                     val o = banco.cuentas.random()
                     var d = banco.cuentas.random()
                     while (d === o) d = banco.cuentas.random()   // origen y destino distintos
-                    banco.transferir(o, d, Random.nextLong(1, 50))
+                    val cantidad = Random.nextLong(1, 50)
+                    when (modo) {
+                        "sinproteger" -> banco.transferirSinProteger(o, d, cantidad)
+                        "interbloqueo" -> banco.transferirInterbloqueo(o, d, cantidad)
+                        "orden" -> banco.transferirOrdenFijo(o, d, cantidad)
+                        "trylock" -> banco.transferirTryLock(o, d, cantidad)
+                    }
                 }
             }
         }.forEach { it.join() }
