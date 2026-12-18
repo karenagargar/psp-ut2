@@ -1,2 +1,13 @@
-out
-.idea
+# IntelliJ
+.idea/
+*.iml
+
+# Gradle
+.gradle/
+build/
+
+# Android
+local.properties
+
+# Archivos generados
+out/
