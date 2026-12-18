@@ -24,8 +24,14 @@ class Meta {
      * Varios hilos llaman a este método a la vez: protégelo.
      */
     fun llegar(nombre: String): Int = synchronized(this) {
-        llegadas.add(nombre)
-        return llegadas.size
+        //meto esta condicion porque, aunque los demás lleguen
+        // durante el último sleep que comprueba,
+        // no se deberían meter en el podio
+        if(llegadas.size >=PODIO) 0
+        else{
+            llegadas.add(nombre)
+            return llegadas.size
+        }
     }
 
     /** Número de corredores que han llegado. También debe estar protegido. */
@@ -52,7 +58,8 @@ class Corredor(nombre: String, private val meta: Meta) : Thread(nombre) {
                 metros = minOf(DISTANCIA, metros + Random.nextInt(1, 11))
             }
             val puesto = meta.llegar(name)
-            println("$name ha llegado en el puesto $puesto")
+            if (puesto > 0) println("$name ha llegado en el puesto $puesto")
+            else println("$name se retira en $metros m")
         } catch (_: InterruptedException) {
             println("$name se retira en $metros m")
         }
